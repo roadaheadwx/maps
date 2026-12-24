@@ -1,0 +1,52 @@
+name: Maps
+on:
+  workflow_dispatch:
+    inputs:
+      regions: { description: "Regions, as in regions.json, with commas between them, or all", default: "WA,ID" }
+permissions: { contents: read }
+concurrency: { group: maps, cancel-in-progress: false }
+env: { PLANETILER: v0.11.2, SHA256: aef44a2ccc907d0aaf8d39fed80ac03f4d6df142dd3de5a43ba933f3fe252b04 }
+jobs:
+  pick:
+    runs-on: ubuntu-24.04
+    outputs: { list: "${{ steps.pick.outputs.list }}" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7
+        with: { persist-credentials: false }
+      - run: sudo apt-get update -q && sudo apt-get install -yq osmium-tool && pip install -q --break-system-packages -r requirements.txt && python3 test.py
+      - id: pick
+        env: { WANTED: "${{ inputs.regions }}" }
+        run: |
+          python3 - <<'P' >> "$GITHUB_OUTPUT"
+          import json, os
+          known = json.load(open("regions.json")); wanted = os.environ["WANTED"].strip(); l = list(known) if wanted == "all" else [w.strip().upper() for w in wanted.split(",") if w.strip()]
+          bad = [w for w in l if w not in known]; assert l and not bad, bad
+          print("list=" + json.dumps(l))
+          P
+  region:
+    needs: pick
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    permissions: { contents: write }
+    strategy: { fail-fast: false, max-parallel: 3, matrix: { id: "${{ fromJSON(needs.pick.outputs.list) }}" } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7
+        with: { persist-credentials: false }
+      - run: |
+          sudo apt-get update -q && sudo apt-get install -yq osmium-tool && pip install -q --break-system-packages -r requirements.txt
+          mkdir -p tools/planetiler && curl -fsSL --retry 5 -o tools/p.tgz "https://github.com/onthegomap/planetiler/releases/download/$PLANETILER/planetiler_linux_amd64.tar.gz" && echo "$SHA256  tools/p.tgz" | sha256sum -c -
+          tar xzf tools/p.tgz -C tools/planetiler; f=$(find tools/planetiler -type f -name planetiler -perm -u+x | head -1); echo "found $f"; [ "$f" = tools/planetiler/planetiler ] || ln -s "$PWD/$f" tools/planetiler/planetiler; df -h / | tail -1
+      - run: ./build.sh "$ID"
+        env: { ID: "${{ matrix.id }}" }
+      - run: gh release view maps >/dev/null 2>&1 || gh release create maps --title "Maps and roads by region" --notes "From OpenStreetMap, © OpenStreetMap contributors, Open Database License. See the README." || true; gh release upload maps "out/$ID.pmtiles" "out/$ID.roads" "out/$ID.json" --clobber
+        env: { ID: "${{ matrix.id }}", GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
+  index:
+    needs: [pick, region]
+    if: always() && needs.pick.result != 'failure' && needs.region.result != 'skipped'
+    runs-on: ubuntu-24.04
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7
+        with: { persist-credentials: false }
+      - run: mkdir -p all && gh release download maps -p "??.json" -D all --clobber && python3 index.py all && gh release upload maps all/index.json --clobber
+        env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
