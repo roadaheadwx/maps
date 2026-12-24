@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       regions: { description: "Regions, as in regions.json, with commas between them, or all", default: "WA,ID" }
+      tries: { description: "How often to start again for regions that failed", default: "4" }
 permissions: { contents: read }
 concurrency: { group: maps, cancel-in-progress: false }
 env: { PLANETILER: v0.11.2, SHA256: aef44a2ccc907d0aaf8d39fed80ac03f4d6df142dd3de5a43ba933f3fe252b04 }
@@ -52,6 +53,16 @@ jobs:
         with: { persist-credentials: false }
       - run: mkdir -p all && gh release download maps -p "??.json" -D all --clobber && python3 index.py all && gh release upload maps all/index.json --clobber
         env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
+  again:   # the source of the maps refuses some of GitHub's machines: another one gets another try
+    needs: index
+    if: always() && needs.index.result != 'skipped'
+    runs-on: ubuntu-24.04
+    permissions: { actions: write }
+    steps:
+      - run: |
+          failed=$(gh api --paginate "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" -q '.jobs[]|select(.conclusion=="failure")|.name' | sed -nE 's/^region \(([A-Z]{2})\)$/\1/p' | sort -u | paste -sd, -)
+          echo "failed: $failed"; if [ -n "$failed" ] && [ "$TRIES" -gt 0 ]; then gh workflow run build.yml -f "regions=$failed" -f "tries=$((TRIES - 1))"; fi
+        env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}", TRIES: "${{ inputs.tries || 4 }}" }
   awake:   # GitHub stops a schedule after 60 days without a commit
     if: github.event_name == 'schedule'
     runs-on: ubuntu-24.04
