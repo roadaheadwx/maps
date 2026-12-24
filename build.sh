@@ -3,7 +3,7 @@
 set -euo pipefail
 id=$1; path=$(python3 -c 'import json,sys; print(json.load(open("regions.json"))[sys.argv[1]])' "$id"); from=https://download.geofabrik.de/north-america/$path
 mkdir -p data out
-get() { curl -fsSL --retry 5 --retry-delay 20 --retry-all-errors -A "roadaheadwx-maps (github.com/roadaheadwx/maps)" -o "$1" "$2"; }
+get() { curl -fsSL --retry 9 --retry-delay 60 --retry-all-errors --connect-timeout 30 -A "roadaheadwx-maps (github.com/roadaheadwx/maps)" -o "$1" "$2"; }
 get data/region.osm.pbf "$from-latest.osm.pbf"; get data/region.md5 "$from-latest.osm.pbf.md5"; get data/region.poly "$from.poly"
 echo "$(cut -d' ' -f1 data/region.md5)  data/region.osm.pbf" | md5sum -c -
 made=$(osmium fileinfo -g header.option.osmosis_replication_timestamp data/region.osm.pbf | cut -c1-10)

@@ -1,5 +1,7 @@
 name: Maps
 on:
+  schedule:
+    - cron: "17 6 3 * *"   # each month, all regions
   workflow_dispatch:
     inputs:
       regions: { description: "Regions, as in regions.json, with commas between them, or all", default: "WA,ID" }
@@ -15,7 +17,7 @@ jobs:
         with: { persist-credentials: false }
       - run: sudo apt-get update -q && sudo apt-get install -yq osmium-tool && pip install -q --break-system-packages -r requirements.txt && python3 test.py
       - id: pick
-        env: { WANTED: "${{ inputs.regions }}" }
+        env: { WANTED: "${{ inputs.regions || 'all' }}" }
         run: |
           python3 - <<'P' >> "$GITHUB_OUTPUT"
           import json, os
@@ -49,4 +51,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7
         with: { persist-credentials: false }
       - run: mkdir -p all && gh release download maps -p "??.json" -D all --clobber && python3 index.py all && gh release upload maps all/index.json --clobber
+        env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
+  awake:   # GitHub stops a schedule after 60 days without a commit
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    permissions: { actions: write }
+    steps:
+      - run: gh api -X PUT "repos/$GH_REPO/actions/workflows/build.yml/enable"
         env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
