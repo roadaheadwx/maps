@@ -23,7 +23,7 @@ if [ "$id" = NU ]; then
 fi
 
 # The layers and names as OpenFreeMap has them (OpenMapTiles), without what a driver does not need and what makes the files large
-tools/planetiler/planetiler --download --osm-path=data/region.osm.pbf --polygon=data/region.poly --output="out/$id.pmtiles" --force --exclude-layers=building,housenumber,poi --languages=en,fr --nodemap-type=sparsearray --storage=mmap 2>&1 | grep -E "ERR|WRN|FINISHED|archive|avg|max|MB|GB" | tail -40
+tools/planetiler/planetiler --download --osm-path=data/region.osm.pbf --polygon=data/region.poly --output="out/$id.pmtiles" --force --exclude-layers=building,housenumber --languages=en,fr --nodemap-type=sparsearray --storage=mmap 2>&1 | grep -E "ERR|WRN|FINISHED|archive|avg|max|MB|GB" | tail -40
 rm data/region.osm.pbf
 [ "$(stat -c %s "out/$id.pmtiles")" -lt 2147483648 ] || { echo "::error::The map of $id is too large for a release"; exit 1; }
 
